@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Radar Funghi Modena – semafori live</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+ integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous">
+<style>
+  :root{--bg:#0b1015;--card:#121922;--muted:#8aa0b5;}
+  *{box-sizing:border-box}
+  body{margin:0;background:#0b1015;color:#e9f1f8;font-family:system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,"Helvetica Neue",Arial,sans-serif}
+  header{padding:16px 20px;border-bottom:1px solid #223040;background:#0d1520;position:sticky;top:0;z-index:10}
+  header h1{margin:0;font-size:1.05rem;letter-spacing:.2px}
+  .wrap{display:grid;grid-template-columns:420px 1fr}
+  @media(max-width:1100px){.wrap{grid-template-columns:1fr}}
+  #sidebar{height:calc(100vh - 62px);overflow:auto}
+  #map{height:calc(100vh - 62px);min-height:420px}
+  .card{background:var(--card);margin:8px 10px;padding:12px;border-radius:14px;border:1px solid #1f2a38}
+  .ttl{display:flex;gap:8px;align-items:center;margin-bottom:8px}
+  .ttl b{font-size:.98rem}
+  .pill{display:inline-flex;align-items:center;gap:6px;padding:2px 8px;border-radius:999px;font-weight:600;border:1px solid #2a3a4d}
+  .pill.green{color:#00dd7f;background:#072b1c}
+  .pill.yellow{color:#ffc657;background:#2e2406}
+  .pill.red{color:#ff6b6b;background:#2c0e0e}
+  .muted{color:var(--muted);font-size:.88rem}
+  .links a{color:#9fd3ff;text-decoration:none}
+  .links a:hover{text-decoration:underline}
+  .links{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:8px}
+  .badge{font-size:.78rem;padding:2px 6px;border-radius:6px;background:#172434;border:1px solid #223040;color:#a9bed3}
+  footer{padding:8px 12px;color:#7fa1bd;font-size:.84rem;border-top:1px solid #223040;background:#0d1520}
+  .alert{margin:8px 10px;padding:10px;border-radius:10px;background:#251515;border:1px solid #5a2a2a;color:#ffbcbc}
+</style>
+</head>
+<body>
+<header>
+  <h1>🍄 Radar Funghi – Modena +100 km • Semafori live, classifica, altitudine e parcheggi</h1>
+</header>
+
+<div class="wrap">
+  <div id="sidebar"></div>
+  <div id="map"></div>
+</div>
+
+<footer>
+  Meteo: Open-Meteo • Strade/Parcheggi: OpenStreetMap/Overpass • Ogni apertura = aggiornamento in tempo reale.
+</footer>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+ integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"></script>
+<script>
+/*** =========================
+     LOCALITÀ (nome + coordinate bosco).
+     q = nome per centratura OSM (opzionale).
+     parkLat/parkLon = parcheggio consigliato (override).
+========================= ***/
+const PLACES = [
+  // — Appennino Modenese —
+  { n:"Passo del Lupo / Lago della Ninfa (MO)", lat:44.23360, lon:10.72630, q:"Lago della Ninfa", parkLat:44.23390, parkLon:10.73080 },
+  { n:"Lago Santo Modenese (MO)",               lat:44.21060, lon:10.60430, q:"Lago Santo Modenese", parkLat:44.21095, parkLon:10.59890 },
+  { n:"Lago Baccio (MO)",                       lat:44.20650, lon:10.61320, q:"Lago Baccio", parkLat:44.20720, parkLon:10.60660 },
+  { n:"Pian del Falco – Sestola (MO)",          lat:44.23100, lon:10.77400, q:"Pian del Falco", parkLat:44.22880, parkLon:10.77340 },
+  { n:"Le Polle – Riolunato (MO)",              lat:44.19800, lon:10.64600, q:"Le Polle", parkLat:44.19770, parkLon:10.63960 },
+  { n:"Piane di Mocogno (MO)",                  lat:44.31200, lon:10.69300, q:"Piane di Mocogno", parkLat:44.31420, parkLon:10.69390 },
+  { n:"Tagliole – Pievepelago (MO)",            lat:44.20090, lon:10.63160, q:"Tagliole", parkLat:44.20070, parkLon:10.62770 },
+  { n:"Capanno Tassoni – Fanano (MO)",          lat:44.17690, lon:10.75420, q:"Capanno Tassoni", parkLat:44.17630, parkLon:10.75820 },
+  { n:"Monzone (Ponte del Diavolo) – MO",       lat:44.23150, lon:10.67950, q:"Ponte del Diavolo" },
+  { n:"Montefiorino (MO)",                      lat:44.37250, lon:10.64000, q:"Montefiorino" },
+
+  // — Reggiano —
+  { n:"Civago / Febbio (RE)",                   lat:44.26640, lon:10.49650, q:"Febbio", parkLat:44.26790, parkLon:10.49160 },
+  { n:"Ospitaletto – Ventasso (RE)",            lat:44.39200, lon:10.28700, q:"Ospitaletto", parkLat:44.39140, parkLon:10.28160 },
+  { n:"Ventasso Laghi – Lago Calamone (RE)",    lat:44.39900, lon:10.28300, q:"Lago Calamone", parkLat:44.40140, parkLon:10.27990 },
+  { n:"Ligonchio (RE)",                         lat:44.38300, lon:10.35300, q:"Ligonchio" },
+  { n:"Cerreto Laghi / Passo del Cerreto (RE)", lat:44.30420, lon:10.25590, q:"Cerreto Laghi", parkLat:44.30290, parkLon:10.24530 },
+
+  // — Bologna —
+  { n:"Corno alle Scale / Lizzano (BO)",        lat:44.14750, lon:10.91430, q:"Corno alle Scale", parkLat:44.15130, parkLon:10.94060 },
+
+  // — Parmense —
+  { n:"Lagdei / Bosco di Corniglio (PR)",       lat:44.46010, lon:10.03120, q:"Rifugio Lagdei", parkLat:44.46060, parkLon:10.02020 },
+  { n:"Pratospilla – Monchio delle Corti (PR)", lat:44.40500, lon:10.12400, q:"Pratospilla", parkLat:44.40390, parkLon:10.11670 },
+  { n:"Borgotaro / Val di Taro (PR)",           lat:44.50540, lon:10.10340, q:"Borgo Val di Taro", parkLat:44.50380, parkLon:10.09770 },
+  { n:"Passo della Cisa (PR/MS)",               lat:44.16910, lon:10.19590, q:"Passo della Cisa", parkLat:44.15860, parkLon:10.19250 },
+
+  // — Toscana vicina —
+  { n:"Abetone / Boscolungo (PT)",              lat:44.13110, lon:10.69000, q:"Abetone", parkLat:44.12690, parkLon:10.68950 },
+  { n:"Falterona / Foresta di Camaldoli (AR)",  lat:43.86750, lon:11.70970, q:"Camaldoli" },
+
+  // — Extra noto —
+  { n:"Monte Amiata – boschi (GR)",             lat:42.88430, lon:11.64960, q:"Monte Amiata" }
+];
+
+/*** =========================
+     Utility base
+========================= ***/
+function clamp(x,lo,hi){ return Math.max(lo, Math.min(hi,x)); }
+function mapTo(x,a,b,c,d){ const t=(x-a)/(b-a); return c + Math.max(0, Math.min(1,t))*(d-c); }
+function sumTail(a,n,skip){ const e=a.length-(skip||0), s=Math.max(0,e-n); return a.slice(s,e).reduce((t,x)=>t+(x||0),0); }
+function avgTail(a,n,skip){ const e=a.length-(skip||0), s=Math.max(0,e-n); const seg=a.slice(s,e); return seg.length? seg.reduce((t,x)=>t+(x||0),0)/seg.length : 0; }
+function emojiOf(score){ return score>=75 ? "🟢" : score>=50 ? "🟡" : "🔴"; }
+function colorOf(score){ return score>=75 ? "green" : score>=50 ? "yellow" : "red"; }
+function gmaps(lat,lon){ return `https://www.google.com/maps?q=${lat.toFixed(5)},${lon.toFixed(5)}`; }
+
+/*** =========================
+     Meteo (Open-Meteo) → score + altitudine
+========================= ***/
+async function meteoScore(lat, lon){
+  try{
+    const url = new URL("https://api.open-meteo.com/v1/forecast");
+    url.search = new URLSearchParams({
+      latitude:lat, longitude:lon,
+      daily:"precipitation_sum,temperature_2m_min,temperature_2m_max",
+      past_days:"7", forecast_days:"1",
+      timezone:"Europe/Rome"
+    });
+    const r = await fetch(url, {cache:"no-store"});
+    const j = await r.json();
+    const d = j.daily || {};
+    const P = d.precipitation_sum || [];
+    const Tmin = d.temperature_2m_min || [];
+    const Tmax = d.temperature_2m_max || [];
+
+    const sum7 = sumTail(P,7,1);
+    const sum3 = sumTail(P,3,1);
+    const tmin2 = avgTail(Tmin,2,1);
+    const tmax2 = avgTail(Tmax,2,1);
+
+    const p7  = clamp(mapTo(sum7, 0, 40, 0, 50), 0, 50);
+    const p3  = clamp(mapTo(sum3, 0, 10, 0, 20), 0, 20);
+    const pTx = clamp(mapTo(30 - tmax2, 0, 6, 0, 15), 0, 15);
+    const pTn = clamp(mapTo(6 - Math.abs(14 - tmin2), 0, 6, 0, 15), 0, 15);
+
+    const score = Math.round(clamp(p7 + p3 + pTx + pTn, 0, 100));
+    const elev  = (typeof j.elevation === "number") ? Math.round(j.elevation) : null;
+    const meta  = `prec7=${sum7.toFixed(0)}mm · prec3=${sum3.toFixed(0)}mm · Tmin≈${Math.round(tmin2)}°C · Tmax≈${Math.round(tmax2)}°C`;
+    return { score, meta, elev };
+  }catch(e){
+    return { score: 0, meta: "meteo non disponibile", elev: null };
+  }
+}
+
+/*** =========================
+     Salvataggi locali (bosco/parcheggio)
+========================= ***/
+function keyPark(name){ return "park@" + name; }
+function keyBosco(name){ return "bosco@" + name; }
+function getSavedPark(name){ try{ const v=localStorage.getItem(keyPark(name)); if(!v) return null;
+  const [la,lo]=v.split(",").map(Number); if(Number.isFinite(la)&&Number.isFinite(lo)) return {lat:la, lon:lo}; }catch(e){} return null; }
+function setSavedPark(name, lat, lon){ localStorage.setItem(keyPark(name), `${lat},${lon}`); }
+function getSavedBosco(name){ try{ const v=localStorage.getItem(keyBosco(name)); if(!v) return null;
+  const [la,lo]=v.split(",").map(Number); if(Number.isFinite(la)&&Number.isFinite(lo)) return {lat:la, lon:lo}; }catch(e){} return null; }
+function setSavedBosco(name, lat, lon){ localStorage.setItem(keyBosco(name), `${lat},${lon}`); }
+function parseCoords(text){
+  if(!text) return null;
+  const m1 = text.trim().match(/(-?\d+(\.\d+)?)[,;\s]+(-?\d+(\.\d+)?)/);
+  if(m1) return {lat:parseFloat(m1[1]), lon:parseFloat(m1[3])};
+  const m2 = text.match(/@(-?\d+(\.\d+)?),(-?\d+(\.\d+)?)/);
+  if(m2) return {lat:parseFloat(m2[1]), lon:parseFloat(m2[3])};
+  return null;
+}
+
+/*** =========================
+     Overpass/OSM (parcheggio + snap strada) con fallback
+========================= ***/
+function hav(a,b){const R=6371000; const dLat=(b.lat-a.lat)*Math.PI/180, dLon=(b.lon-a.lon)*Math.PI/180;
+  const s1=Math.sin(dLat/2), s2=Math.sin(dLon/2);
+  const A=s1*s1+Math.cos(a.lat*Math.PI/180)*Math.cos(b.lat*Math.PI/180)*s2*s2;
+  return 2*R*Math.asin(Math.sqrt(A));
+}
+async function overpass(query){
+  const r = await fetch("https://overpass-api.de/api/interpreter", {
+    method:"POST",
+    headers:{ "Content-Type":"application/x-www-form-urlencoded" },
+    body:new URLSearchParams({data:query})
+  });
+  if(!r.ok) throw new Error("Overpass error");
+  return r.json();
+}
+async function findParking(lat, lon, radius){
+  const rad = radius || 2000;
+  const q = `[out:json][timeout:25];
+    (
+      node["amenity"="parking"]["access"!~"private|no"](around:${rad},${lat},${lon});
+      way ["amenity"="parking"]["access"!~"private|no"](around:${rad},${lat},${lon});
+      node["parking"="layby"]["access"!~"private|no"](around:${rad},${lat},${lon});
+    );
+    out center qt;`;
+  try{
+    const j = await overpass(q);
+    if(!j.elements || j.elements.length===0) return null;
+    let best=null, bestD=1e15;
+    for(const e of j.elements){
+      const c = e.center ? {lat:e.center.lat, lon:e.center.lon} : {lat:e.lat, lon:e.lon};
+      const d = hav({lat,lon}, c);
+      if(d<bestD){best=c; bestD=d;}
+    }
+    return {...best, dist:bestD};
+  }catch(e){ return null; }
+}
+async function snapToRoad(lat, lon, radius){
+  const rad = radius || 1500;
+  const q = `[out:json][timeout:25];
+    way(around:${rad},${lat},${lon})
+      ["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential)$"]
+      ["access"!~"private|no"];
+    out geom qt;`;
+  try{
+    const j = await overpass(q);
+    if(!j.elements || j.elements.length===0) return null;
+    let best=null, bestD=1e15;
+    for(const w of j.elements){
+      const g = w.geometry || [];
+      for(const pt of g){
+        const d = hav({lat,lon},{lat:pt.lat,lon:pt.lon});
+        if(d<bestD){best={lat:pt.lat,lon:pt.lon};bestD=d;}
+      }
+    }
+    return best ? {...best, dist:bestD} : null;
+  }catch(e){ return null; }
+}
+async function autoParking(place){
+  const saved = getSavedPark(place.n);
+  if(saved) return { url: gmaps(saved.lat, saved.lon), label:"consigliato (tuo)" };
+  if(place.parkLat && place.parkLon)
+    return { url: gmaps(place.parkLat, place.parkLon), label:"consigliato" };
+  const p = await findParking(place.lat, place.lon, 2000);
+  if(p) return { url: gmaps(p.lat, p.lon), label:"parcheggio OSM (~"+Math.round(p.dist)+" m)" };
+  const s = await snapToRoad(place.lat, place.lon, 1500);
+  if(s) return { url: gmaps(s.lat, s.lon), label:"bordo strada (~"+Math.round(s.dist)+" m)" };
+  return { url:`https://www.google.com/maps/search/Parcheggio/@${place.lat},${place.lon},14z`, label:"cerca in zona" };
+}
+
+/*** =========================
+     Mappa + Lista (ordinata per probabilità)
+========================= ***/
+const map = L.map('map',{zoomControl:true}).setView([44.27,10.68], 9);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:18, attribution:'© OpenStreetMap'}).addTo(map);
+const sidebar = document.getElementById('sidebar');
+
+(async function render(){
+  if(!navigator.onLine){
+    const warn = document.createElement('div');
+    warn.className = 'alert';
+    warn.textContent = 'Sei offline: la pagina si apre ma non può aggiornare meteo/parcheggi.';
+    sidebar.appendChild(warn);
+  }
+
+  // 1) punteggio meteo + altitudine
+  const enriched = [];
+  for(const p of PLACES){
+    const ms = await meteoScore(p.lat, p.lon);
+    enriched.push({...p, score: ms.score, meta: ms.meta, elev: ms.elev});
+  }
+
+  // 2) ordina per probabilità
+  enriched.sort((a,b)=>b.score-a.score);
+
+  // 3) stampa mappa + cards
+  for(let i=0;i<enriched.length;i++){
+    const p = enriched[i];
+    const rank = i+1;
+    const col  = colorOf(p.score);
+    const icon = L.divIcon({className:"", iconSize:[20,20],
+      html:`<div style="width:14px;height:14px;border-radius:50%;border:2px solid #fff;background:${col==='green'?'#00dd7f':col==='yellow'?'#ffc04d':'#ff4d4d'};box-shadow:0 0 0 2px rgba(0,0,0,.25)"></div>`
+    });
+    const marker = L.marker([p.lat,p.lon],{icon}).addTo(map);
+    const elevTxt = (p.elev!=null) ? ` · ${p.elev} m s.l.m.` : "";
+    marker.bindPopup(`<b>#${rank} · ${p.n}</b><br>${emojiOf(p.score)} ${p.score}%${elevTxt}<br><span class="muted">${p.meta}</span><br><a target="_blank" href="${gmaps(p.lat,p.lon)}">🌲 Bosco</a>`);
+
+    const card = document.createElement('div');
+    card.className = 'card';
+    const pillCls = col==='green'?'pill green':col==='yellow'?'pill yellow':'pill red';
+    card.innerHTML = `
+      <div class="ttl">
+        <span class="badge">#${rank}</span>
+        <span class="${pillCls}">${emojiOf(p.score)} ${p.score}%</span>
+        <b>${p.n}</b>
+      </div>
+      <div class="muted">${p.meta}${elevTxt}</div>
+      <div class="links">
+        <a target="_blank" href="${gmaps(p.lat,p.lon)}">🌲 Bosco</a>
+        <a target="_blank" class="parkLink" href="https://www.google.com/maps/search/Parcheggio/@${p.lat},${p.lon},14z">🅿️ Parcheggio <span class="badge">calcolo…</span></a>
+        <a href="#" class="setbosco badge" data-name="${p.n}">✎ Bosco</a>
+        <a href="#" class="setpark badge" data-name="${p.n}">✎ Parcheggio</a>
+        <span class="badge">lat ${p.lat.toFixed(4)} · lon ${p.lon.toFixed(4)}</span>
+      </div>
+    `;
+    sidebar.appendChild(card);
+
+    // BOSCO → salva manuale
+    const btnB = card.querySelector('.setbosco');
+    btnB.addEventListener('click', (e)=>{
+      e.preventDefault();
+      const pasted = prompt("Incolla coordinate BOSCO (es. 44.23392, 10.73078) o link Maps con @lat,lon:");
+      const c = parseCoords(pasted||"");
+      if(!c){ alert("Coordinate non riconosciute."); return; }
+      setSavedBosco(p.n, c.lat, c.lon);
+      alert("Bosco salvato! Ricarico…");
+      location.reload();
+    });
+
+    // PARCHEGGIO → salva manuale
+    const btnP = card.querySelector('.setpark');
+    btnP.addEventListener('click', (e)=>{
+      e.preventDefault();
+      const current = getSavedPark(p.n);
+      const hint = current ? `Coordinate attuali: ${current.lat}, ${current.lon}\n` : "";
+      const pasted = prompt(hint + "Incolla coordinate PARCHEGGIO (es. 44.23392, 10.73078) o link Maps con @lat,lon:");
+      const c = parseCoords(pasted||"");
+      if(!c){ alert("Coordinate non riconosciute."); return; }
+      setSavedPark(p.n, c.lat, c.lon);
+      alert("Parcheggio salvato! Ricarico…");
+      location.reload();
+    });
+
+    // Parcheggio automatico (con fallback)
+    (async ()=>{
+      const parkA = card.querySelector('.parkLink');
+      try{
+        const info = await autoParking(p);
+        parkA.href = info.url;
+        const b = parkA.querySelector('.badge');
+        if(b) b.textContent = info.label;
+        marker.setPopupContent(marker.getPopup().getContent()+` · <a target="_blank" href="${info.url}">🅿️ Parcheggio</a>`);
+      }catch(e){
+        const b = parkA.querySelector('.badge');
+        if(b) b.textContent = "cerca in zona";
+      }
+    })();
+  }
+})();
+</script>
+</body>
+</html>
